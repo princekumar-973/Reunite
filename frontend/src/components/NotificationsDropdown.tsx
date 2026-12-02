@@ -156,6 +156,13 @@ export const NotificationsDropdown: React.FC<NotificationsDropdownProps> = ({
                         </p>
                       )}
 
+                      {n.notification_type === 'CLAIM_SUBMITTED' && n.claim_proof_description && (
+                        <p className="text-[11px] text-slate-300 bg-slate-900/80 border border-slate-800 rounded-lg px-2 py-1 line-clamp-2">
+                          <span className="text-indigo-300 font-semibold">Security Answer: </span>
+                          {n.claim_proof_description}
+                        </p>
+                      )}
+
                       {n.actor_name && (
                         <p className="text-[11px] text-slate-400 flex items-center gap-1 flex-wrap">
                           <UserIcon className="w-3 h-3 text-slate-500 shrink-0" />

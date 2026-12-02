@@ -19,6 +19,9 @@ class ClaimSerializer(serializers.ModelSerializer):
     item_category = serializers.CharField(source='item.category', read_only=True)
     item_image_url = serializers.SerializerMethodField()
     item_location = serializers.CharField(source='item.location', read_only=True)
+    item_secret_verification_question = serializers.CharField(
+        source='item.secret_verification_question', read_only=True, default=''
+    )
     item_posted_by_id = serializers.CharField(source='item.posted_by_id', read_only=True)
 
     class Meta:
@@ -32,6 +35,7 @@ class ClaimSerializer(serializers.ModelSerializer):
             'item_category',
             'item_image_url',
             'item_location',
+            'item_secret_verification_question',
             'item_posted_by_id',
             'claimant',
             'claimant_username',

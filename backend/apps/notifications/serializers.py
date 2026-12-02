@@ -9,8 +9,12 @@ class NotificationSerializer(serializers.ModelSerializer):
     item_title = serializers.CharField(source='item.title', read_only=True, default='')
     item_type = serializers.CharField(source='item.item_type', read_only=True, default='')
     item_image_url = serializers.SerializerMethodField()
+    item_secret_verification_question = serializers.CharField(
+        source='item.secret_verification_question', read_only=True, default=''
+    )
     claim_id = serializers.SerializerMethodField()
     claim_status = serializers.CharField(source='claim.status', read_only=True, default='')
+    claim_proof_description = serializers.CharField(source='claim.proof_description', read_only=True, default='')
     actor_username = serializers.CharField(source='actor.username', read_only=True, default='')
     actor_name = serializers.SerializerMethodField()
     actor_email = serializers.CharField(source='actor.email', read_only=True, default='')
@@ -30,8 +34,10 @@ class NotificationSerializer(serializers.ModelSerializer):
             'item_title',
             'item_type',
             'item_image_url',
+            'item_secret_verification_question',
             'claim_id',
             'claim_status',
+            'claim_proof_description',
             'actor_username',
             'actor_name',
             'actor_email',

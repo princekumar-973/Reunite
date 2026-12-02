@@ -74,6 +74,7 @@ export interface Claim {
   item_category?: ItemCategory;
   item_image_url?: string;
   item_location: string;
+  item_secret_verification_question?: string;
   item_posted_by_id?: string;
   claimant: string;
   claimant_username: string;
@@ -113,8 +114,10 @@ export interface AppNotification {
   item_title: string;
   item_type: string;
   item_image_url: string | null;
+  item_secret_verification_question?: string;
   claim_id: string | null;
   claim_status: string;
+  claim_proof_description?: string;
   actor_username: string;
   actor_name: string;
   actor_email: string;

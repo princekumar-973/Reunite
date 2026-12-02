@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   X, 
   MapPin, 
@@ -11,10 +11,12 @@ import {
   Sparkles, 
   CheckCircle2, 
   AlertCircle,
-  ExternalLink
+  ExternalLink,
+  Inbox
 } from 'lucide-react';
-import { Item } from '../types';
+import { Claim, Item } from '../types';
 import { useAuth } from '../context/AuthContext';
+import api from '../services/api';
 
 interface ItemDetailModalProps {
   item: Item | null;
@@ -32,12 +34,41 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
   onManageClaims,
 }) => {
   const { user } = useAuth();
+  const [itemClaims, setItemClaims] = useState<Claim[]>([]);
+  const [loadingClaims, setLoadingClaims] = useState(false);
+
+  const isReporter = Boolean(user && item?.posted_by && String(item.posted_by) === String(user.id));
+
+  useEffect(() => {
+    if (!item || !isReporter) {
+      setItemClaims([]);
+      return;
+    }
+    let cancelled = false;
+    setLoadingClaims(true);
+    api
+      .get<{ results: Claim[] } | Claim[]>(`/v1/claims/?item_id=${item.id}`)
+      .then((res) => {
+        if (cancelled) return;
+        const list = Array.isArray(res.data) ? res.data : (res.data as any)?.results || [];
+        setItemClaims(list);
+      })
+      .catch(() => {
+        if (!cancelled) setItemClaims([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingClaims(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [item?.id, isReporter]);
+
   if (!item) return null;
 
   const isLost = item.item_type === 'LOST';
   const isOpen = item.status === 'OPEN';
   const isResolved = item.status === 'RESOLVED';
-  const isReporter = Boolean(user && item.posted_by && String(item.posted_by) === String(user.id));
   const displayImage = item.image_display_url || item.image_url;
 
   return (
@@ -165,6 +196,62 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
                 src={`https://www.openstreetmap.org/export/embed.html?bbox=${item.longitude - 0.005}%2C${item.latitude - 0.003}%2C${item.longitude + 0.005}%2C${item.latitude + 0.003}&layer=mapnik&marker=${item.latitude}%2C${item.longitude}`}
                 className="w-full h-48 filter saturate-[0.8] contrast-[1.1]"
               />
+            </div>
+          )}
+
+          {/* Incoming Claim Answers (Visible Only to Item Poster) */}
+          {isReporter && (
+            <div className="p-4 rounded-2xl bg-indigo-500/10 border border-indigo-500/25 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-indigo-300 flex items-center gap-1.5">
+                  <Inbox className="w-4 h-4 text-indigo-400" />
+                  Submitted Claim &amp; Security Answers ({itemClaims.length})
+                </h4>
+                {onManageClaims && itemClaims.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onManageClaims();
+                    }}
+                    className="text-[11px] font-bold text-amber-300 hover:text-amber-200 underline cursor-pointer"
+                  >
+                    Review in Claim Requests
+                  </button>
+                )}
+              </div>
+
+              {loadingClaims ? (
+                <p className="text-xs text-slate-400">Loading submitted claims...</p>
+              ) : itemClaims.length === 0 ? (
+                <p className="text-xs text-slate-400">No one has submitted a claim for this item yet.</p>
+              ) : (
+                <div className="space-y-2.5">
+                  {itemClaims.map((c) => (
+                    <div key={c.id} className="p-3 rounded-xl bg-slate-900/90 border border-slate-800 space-y-1.5 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-white">
+                          {c.claimant_name} (@{c.claimant_username})
+                        </span>
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                          c.status === 'APPROVED' ? 'bg-emerald-500/20 text-emerald-300' :
+                          c.status === 'REJECTED' ? 'bg-rose-500/20 text-rose-300' :
+                          'bg-amber-500/20 text-amber-300'
+                        }`}>
+                          {c.status}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-400">
+                        {c.claimant_email}{(c.contact_phone || c.claimant_profile?.phone) ? ` • ${c.contact_phone || c.claimant_profile?.phone}` : ''}
+                      </p>
+                      <div className="pt-1">
+                        <span className="text-[10px] font-bold uppercase text-indigo-300">Security Answer / Proof: </span>
+                        <p className="text-slate-200 whitespace-pre-line mt-0.5">{c.proof_description}</p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 

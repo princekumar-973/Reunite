@@ -54,13 +54,20 @@ export const ClaimsDashboard: React.FC<ClaimsDashboardProps> = ({
     setLoading(true);
     try {
       const [recRes, sentRes, itemsRes] = await Promise.all([
-        api.get<Claim[]>('/v1/claims/?type=received'),
-        api.get<Claim[]>('/v1/claims/'),
+        api.get<{ results: Claim[] } | Claim[]>('/v1/claims/?type=received'),
+        api.get<{ results: Claim[] } | Claim[]>('/v1/claims/'),
         api.get<{ results: Item[] } | Item[]>('/v1/items/?my_items=true'),
       ]);
 
-      setReceivedClaims(recRes.data || []);
-      setSentClaims(sentRes.data || []);
+      const recData = Array.isArray(recRes.data)
+        ? recRes.data
+        : (recRes.data as any)?.results || [];
+      const sentData = Array.isArray(sentRes.data)
+        ? sentRes.data
+        : (sentRes.data as any)?.results || [];
+
+      setReceivedClaims(recData);
+      setSentClaims(sentData);
 
       const itemsData = Array.isArray(itemsRes.data)
         ? itemsRes.data
@@ -298,12 +305,24 @@ export const ClaimsDashboard: React.FC<ClaimsDashboardProps> = ({
                         </div>
                       </div>
 
-                      {/* Claimant Proof Box */}
-                      <div className="p-4 rounded-xl bg-slate-900/90 border border-slate-800 text-xs space-y-2">
-                        <p className="font-semibold text-indigo-300 uppercase tracking-wider text-[10px]">
-                          Claimant's Proof of Ownership:
-                        </p>
-                        <p className="text-slate-200 leading-relaxed whitespace-pre-line">{claim.proof_description}</p>
+                      {/* Claimant Proof & Security Answer Box */}
+                      <div className="p-4 rounded-xl bg-slate-900/90 border border-slate-800 text-xs space-y-2.5">
+                        {claim.item_secret_verification_question && (
+                          <div className="pb-2 border-b border-slate-800/80">
+                            <p className="font-semibold text-amber-300 uppercase tracking-wider text-[10px]">
+                              Your Security Question:
+                            </p>
+                            <p className="text-amber-100/90 mt-0.5 italic">
+                              "{claim.item_secret_verification_question}"
+                            </p>
+                          </div>
+                        )}
+                        <div>
+                          <p className="font-semibold text-indigo-300 uppercase tracking-wider text-[10px]">
+                            Claimant's Security Answer &amp; Proof of Ownership:
+                          </p>
+                          <p className="text-slate-200 leading-relaxed whitespace-pre-line mt-1">{claim.proof_description}</p>
+                        </div>
                         {claim.proof_image_url && (
                           <a
                             href={claim.proof_image_url}

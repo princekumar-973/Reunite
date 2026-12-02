@@ -50,6 +50,7 @@ TABLE OF CONTENTS .......................................................... II
        3.2.4 Feature 4: Claim Verification & Secret Question Challenge ...... 9
        3.2.5 Feature 5: Claims & Item Management Workspace .................. 10
        3.2.6 Feature 6: Platform Health & Analytical Metrics ................ 11
+       3.2.7 Feature 7: Real-Time In-App Notifications System ............... 11
    3.5 Non-Functional Requirements .......................................... 12
        3.5.1 Performance .................................................... 12
        3.5.2 Reliability .................................................... 12
@@ -87,6 +88,9 @@ v1.0        | Oct 08, 2024 | Prince Kumar  | Initial SRS draft, baseline scope.
 v1.5        | Nov 03, 2024 | Prince Kumar  | Added MongoDB schema, JWT specs.
 v2.0        | Spring 2025  | Prince Kumar  | Final CA-3 release: Vercel deployment,
             |              |               | GPS geolocation, guest browsing flow.
+v2.1        | Current      | Prince Kumar  | Added MongoDB notifications app, Claim
+            |              |               | Requests security answer view, strict
+            |              |               | anti-duplicate & self-claim security.
 
 ================================================================================
 1. INTRODUCTION
@@ -188,13 +192,14 @@ Reunite operates as a distributed, service-oriented multi-tier web application:
                                        v
 +-----------------------------------------------------------------------------+
 | BACKEND API LAYER (Django + DRF @ https://reunite-qcso.vercel.app)          |
-| - JWT Auth Gate   - Item Controller - Claim Validator  - CORS Middleware    |
+| - JWT Auth Gate - Item Controller - Claim Validator - Notification Engine   |
 +-----------------------------------------------------------------------------+
                                        | Mongo Wire Protocol
                                        v
 +-----------------------------------------------------------------------------+
-| DATABASE LAYER (MongoDB Atlas Cloud Cluster / Local 27017)                  |
-| - lostandfound.users  - lostandfound.items  - lostandfound.claims           |
+| DATABASE LAYER (MongoDB Atlas Cloud Cluster — Database: `lostandfound`)     |
+| - auth_user          - users_userprofile    - items_item                    |
+| - claims_claim       - notifications_notification                           |
 +-----------------------------------------------------------------------------+
 
 2.2 PRODUCT FUNCTIONS
@@ -316,35 +321,56 @@ GPS coordinates, and item imagery.
 3.2.4 FEATURE 4: CLAIM VERIFICATION & SECRET QUESTION CHALLENGE
 3.2.4.1 Introduction
 Prevents wrongful possession handover by requiring claimants to answer secret 
-questions established by the finder.
+verification questions established by the finder and provide ownership proof.
 3.2.4.2 Inputs
-- `item_id`, `message` (claim justification), `proof_description` (unique identifying marks), 
-  `secret_question_answer` (answer to verification challenge), `contact_phone`.
+- `item` (Item ObjectId), `proof_description` (ownership proof & answer to the 
+  secret verification question, min 5 chars), `proof_image_url` (optional), 
+  `contact_phone` (optional).
 3.2.4.3 Processing
 - Unauthenticated claimants are required to register or sign in before submitting proof.
-- Claim is linked to the claimant's account and the finder's item registry.
+- Backend derives claimant identity strictly from the JWT token.
+- Validation blocks claiming one's own listing, duplicate active claims by the same 
+  user, and claims on items already `CLAIMED`, `RESOLVED`, `CLOSED`, or `APPROVED`.
+- Claim is saved to `claims_claim` with status `PENDING` and triggers a 
+  `CLAIM_SUBMITTED` notification to the item owner in `notifications_notification`.
 3.2.4.4 Outputs
 - HTTP 201 Created. The claim status is initialized to `PENDING`.
 3.2.4.5 Error Handling
-- HTTP 403 Forbidden if a user attempts to claim an item they themselves reported.
+- HTTP 400 Bad Request if claiming own item, duplicate active claim, or resolved item.
 
 3.2.5 FEATURE 5: CLAIMS & ITEM MANAGEMENT WORKSPACE
 3.2.5.1 Introduction
-A dedicated dashboard for users to review incoming claims, verify evidence, 
-approve or reject claims, and mark recovered items as `RESOLVED`.
+A dedicated dashboard ("Claim Requests", "My Claims", "Items I Reported") for users 
+to review incoming claims, inspect the claimant's security answer alongside the 
+original secret question, approve or reject claims, and mark items `RESOLVED`.
 3.2.5.2 Inputs
-- `claim_id`, `status` (APPROVED / REJECTED), `owner_notes` (feedback to claimant).
+- `claim_id`, `status` (`APPROVED` / `REJECTED`), `owner_notes` (feedback/pickup notes).
 3.2.5.3 Processing
-- Finder approves legitimate claimant; system automatically transitions the item 
-  status from `OPEN` to `CLAIMED` or `RESOLVED`.
+- Only the item owner (or staff) can review claims; claimants cannot self-approve (403).
+- On `APPROVED`, the claim becomes `APPROVED`, item transitions to `RESOLVED`, any 
+  competing `PENDING` claims are closed, and the claimant receives a `CLAIM_APPROVED` 
+  notification. On `REJECTED`, the claimant receives a `CLAIM_REJECTED` notification.
 3.2.5.4 Outputs
-- HTTP 200 OK with updated claim and item state.
+- HTTP 200 OK with updated claim, item status, and notification dispatch.
 
 3.2.6 FEATURE 6: PLATFORM HEALTH & ANALYTICAL METRICS
 3.2.6.1 Introduction
 Automated system monitoring endpoint exposing database connectivity and metrics.
 3.2.6.2 Inputs: None (HTTP GET `/api/health/` and `/api/v1/items/stats/`).
 3.2.6.3 Outputs: JSON payload with service health, MongoDB connectivity, item counts.
+
+3.2.7 FEATURE 7: REAL-TIME IN-APP NOTIFICATIONS SYSTEM
+3.2.7.1 Introduction
+Database-backed notification center keeping finders and claimants informed of claim 
+submissions, approvals, and rejections with unread badge counts.
+3.2.7.2 Inputs
+- Notification ID (`pk`) for marking individual alerts read, or bulk mark-all-read.
+3.2.7.3 Processing
+- All queries are strictly scoped to `recipient=request.user` from the JWT token.
+- Displays notification message, actor profile details, item thumbnail, and a 
+  "View Claim Details" deep-link directly to the relevant dashboard tab.
+3.2.7.4 Outputs
+- HTTP 200 OK with `{ unread_count, results }` or updated read state.
 
 --------------------------------------------------------------------------------
 3.5 NON-FUNCTIONAL REQUIREMENTS
@@ -369,7 +395,7 @@ Automated system monitoring endpoint exposing database connectivity and metrics.
 - Cross-Site Request Forgery (CSRF) mitigated via Django CSRF middleware and token headers.
 
 3.5.5 MAINTAINABILITY
-- Modular architecture: decoupled `users`, `items`, `claims`, and `utils` Django apps.
+- Modular architecture: decoupled `users`, `items`, `claims`, `notifications`, and `utils` Django apps.
 - Strict TypeScript typing across all frontend service contracts and UI components.
 
 3.5.6 PORTABILITY
@@ -425,9 +451,11 @@ Decomposes the system into its core primary processes and datastores.
      |
      +--- [4.0 Claim Verification] -----> Create Claim Request -> (D3 Claims)
      |          |
-     |          +-----------------------> Verify Secret Answer -> (D2 Items)
+     |          +-----------------------> Dispatch Alert -------> (D4 Notifications)
      |
      +--- [5.0 Status Resolution] ------> Update Claim & Item --> (D2/D3 Datastores)
+                |
+                +-----------------------> Notify Claimant ------> (D4 Notifications)
 
 4.1.3 DFD LEVEL 2 (SUB-PROCESS: ITEM CLAIMING & VERIFICATION)
 
@@ -584,7 +612,7 @@ via Django's ORM and PyMongo direct driver. Below is the exhaustive structural
 definition, data dictionary, constraints, and relationships for every collection.
 
 ================================================================================
-TABLE 1: `auth_user` (MongoDB Collection: `users`)
+TABLE 1: `auth_user` (MongoDB Collection in `lostandfound`: `auth_user`)
 ================================================================================
 Description: Core authentication entity storing user credentials and identity.
 
@@ -607,7 +635,7 @@ Indexes:
 - UNIQUE INDEX (`username`)
 
 --------------------------------------------------------------------------------
-TABLE 2: `users_userprofile` (MongoDB Collection: `user_profiles`)
+TABLE 2: `users_userprofile` (MongoDB Collection in `lostandfound`: `users_userprofile`)
 --------------------------------------------------------------------------------
 Description: One-to-one extension storing personal contact & campus metadata.
 
@@ -627,7 +655,7 @@ Indexes:
 - UNIQUE INDEX (`user_id`)
 
 --------------------------------------------------------------------------------
-TABLE 3: `items_item` (MongoDB Collection: `items`)
+TABLE 3: `items_item` (MongoDB Collection in `lostandfound`: `items_item`)
 --------------------------------------------------------------------------------
 Description: Central lost and found registry storing all reported possessions.
 
@@ -665,9 +693,9 @@ Indexes:
 - COMPOUND INDEX (`category`, `status`, `item_type`)
 
 --------------------------------------------------------------------------------
-TABLE 4: `claims_claim` (MongoDB Collection: `claims`)
+TABLE 4: `claims_claim` (MongoDB Collection in `lostandfound`: `claims_claim`)
 --------------------------------------------------------------------------------
-Description: Claim verification tickets linking claimants to found possessions.
+Description: Claim verification tickets linking claimants to reported possessions.
 
 Attribute Name | Data Type      | Constraints       | Default | Description
 ---------------|----------------|-------------------|---------|---------------------------------------------
@@ -675,10 +703,9 @@ id / _id       | ObjectId / Int | PRIMARY KEY, Auto | None    | Unique claim ver
 item_id        | ForeignKey     | CASCADE, NOT NULL | None    | References `items_item.id` (Subject of claim).
 claimant_id    | ForeignKey     | CASCADE, NOT NULL | None    | References `auth_user.id` (Claiming user).
 status         | VARCHAR(20)    | ENUM, NOT NULL    |'PENDING'| 'PENDING', 'APPROVED', 'REJECTED', 'WITHDRAWN'.
-proof_description| TEXT         | NOT NULL          | None    | Identifying marks, serials, internal contents.
+proof_description| TEXT         | NOT NULL          | None    | Security question answer, serials & ownership proof.
 proof_image    | VARCHAR / FILE | NULLABLE          | None    | Receipt, warranty card or proof photo upload.
 proof_image_url| VARCHAR(600)   | NULLABLE          | ''      | Hosted URL of proof documentation.
-secret_question_answer| TEXT    | NULLABLE          | ''      | Claimant's answer to finder's secret question.
 contact_phone  | VARCHAR(30)    | NULLABLE          | ''      | Claimant's verified phone number for pickup.
 owner_notes    | TEXT           | NULLABLE          | ''      | Finder's decision justification or pickup notes.
 created_at     | DATETIME (ISO) | NOT NULL          | now()   | Exact timestamp when claim was lodged.
@@ -689,6 +716,29 @@ Indexes:
 - INDEX (`item_id`)
 - INDEX (`claimant_id`)
 - INDEX (`status`)
+
+--------------------------------------------------------------------------------
+TABLE 5: `notifications_notification` (MongoDB Collection in `lostandfound`: `notifications_notification`)
+--------------------------------------------------------------------------------
+Description: In-app notifications for claim submissions, approvals, and rejections.
+
+Attribute Name    | Data Type      | Constraints       | Default | Description
+------------------|----------------|-------------------|---------|---------------------------------------------
+id / _id          | ObjectId / Int | PRIMARY KEY, Auto | None    | Unique notification record ID.
+recipient_id      | ForeignKey     | CASCADE, NOT NULL | None    | References `auth_user.id` (Alert recipient).
+actor_id          | ForeignKey     | SET_NULL, NULLABLE| None    | References `auth_user.id` (Triggering user).
+notification_type | VARCHAR(40)    | ENUM, NOT NULL    |'GENERAL'| 'CLAIM_SUBMITTED', 'CLAIM_APPROVED', 'CLAIM_REJECTED', 'GENERAL'.
+title             | VARCHAR(200)   | NULLABLE          | ''      | Short notification summary heading.
+message           | TEXT           | NOT NULL          | None    | Human-readable alert message text.
+item_id           | ForeignKey     | CASCADE, NULLABLE | None    | References `items_item.id` (Related item).
+claim_id          | ForeignKey     | CASCADE, NULLABLE | None    | References `claims_claim.id` (Related claim).
+is_read           | BOOLEAN        | NOT NULL          | False   | Read/unread status flag for badge counts.
+created_at        | DATETIME (ISO) | NOT NULL          | now()   | Timestamp when notification was generated.
+
+Indexes:
+- PRIMARY KEY (`_id`)
+- INDEX (`recipient_id`, `is_read`)
+- INDEX (`created_at` DESC)
 
 ================================================================================
 ENTITY-RELATIONSHIP (ER) CARDINALITY & ARCHITECTURAL MAPPINGS
@@ -707,6 +757,9 @@ ENTITY-RELATIONSHIP (ER) CARDINALITY & ARCHITECTURAL MAPPINGS
 
 4. `auth_user` (1) <---------> (0..N) `claims_claim`
    - A registered user can lodge multiple claims across different found belongings.
+
+5. `auth_user` (1) <---------> (0..N) `notifications_notification`
+   - Each user receives scoped notifications for claims on their items or claim decisions.
 
 --------------------------------------------------------------------------------
 A.2 APPENDIX 2: RESTFUL API ENDPOINT SPECIFICATIONS & SAMPLE PAYLOADS
@@ -735,7 +788,7 @@ A.2 APPENDIX 2: RESTFUL API ENDPOINT SPECIFICATIONS & SAMPLE PAYLOADS
 
 3. Items Endpoints:
    GET /api/v1/items/?category=ELECTRONICS&status=OPEN&q=MacBook
-   Response 200 OK: [ { "id": "...", "title": "MacBook Pro 14", "item_type": "LOST", ... } ]
+   Response 200 OK: { "count": 1, "next": null, "previous": null, "results": [ { "id": "...", "title": "MacBook Pro 14", "item_type": "LOST", ... } ] }
 
    POST /api/v1/items/ (Header: Authorization: Bearer <access_token>)
    Payload: {
@@ -745,17 +798,20 @@ A.2 APPENDIX 2: RESTFUL API ENDPOINT SPECIFICATIONS & SAMPLE PAYLOADS
      "description": "Found near Basketball Court B benches",
      "location": "Sports Complex Court B",
      "date_lost_or_found": "2025-03-01",
+     "contact_email": "ram@campus.edu",
      "secret_verification_question": "What is inscribed on the back dial?"
    }
    Response 201 Created: { "id": "...", "title": "Titan Black Chronograph Watch", "status": "OPEN" }
 
 4. Claims Endpoints:
+   GET /api/v1/claims/?type=received (Header: Authorization: Bearer <access_token>)
+   Response 200 OK: { "count": 1, "next": null, "previous": null, "results": [ { "id": "...", "item_title": "...", "proof_description": "...", ... } ] }
+
    POST /api/v1/claims/ (Header: Authorization: Bearer <access_token>)
    Payload: {
      "item": "6ae9b...",
-     "message": "This is my watch dropped during the match yesterday.",
-     "proof_description": "Small scratch on bezel; original box invoice attached.",
-     "secret_question_answer": "Inscribed: To Rahul 2024",
+     "proof_description": "Inscribed: To Rahul 2024; small scratch on bezel.",
+     "proof_image_url": "",
      "contact_phone": "+91 98765 43210"
    }
    Response 201 Created: { "id": "...", "status": "PENDING" }
@@ -763,6 +819,16 @@ A.2 APPENDIX 2: RESTFUL API ENDPOINT SPECIFICATIONS & SAMPLE PAYLOADS
    PATCH /api/v1/claims/<id>/status/ (Header: Authorization: Bearer <access_token>)
    Payload: { "status": "APPROVED", "owner_notes": "Proof verified. Come collect at Tech Desk." }
    Response 200 OK: { "id": "...", "status": "APPROVED" }
+
+5. Notifications Endpoints:
+   GET /api/v1/notifications/ (Header: Authorization: Bearer <access_token>)
+   Response 200 OK: { "unread_count": 1, "results": [ { "id": "...", "notification_type": "CLAIM_SUBMITTED", "message": "...", "is_read": false } ] }
+
+   PATCH /api/v1/notifications/<id>/read/ (Header: Authorization: Bearer <access_token>)
+   Response 200 OK: { "id": "...", "is_read": true }
+
+   POST /api/v1/notifications/mark-all-read/ (Header: Authorization: Bearer <access_token>)
+   Response 200 OK: { "marked_read": 1, "unread_count": 0 }
 
 ================================================================================
                               END OF SRS DOCUMENT

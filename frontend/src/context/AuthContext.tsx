@@ -75,6 +75,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (res.data?.tokens) {
         localStorage.setItem('access_token', res.data.tokens.access);
         localStorage.setItem('refresh_token', res.data.tokens.refresh);
+        api.defaults.headers.common['Authorization'] = `Bearer ${res.data.tokens.access}`;
         setUser(res.data.user);
       }
     } catch (err) {

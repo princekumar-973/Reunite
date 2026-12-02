@@ -1,24 +1,29 @@
 import React, { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { 
-  Search, 
-  PlusCircle, 
-  User as UserIcon, 
-  LogOut, 
-  Sparkles, 
-  ShieldCheck, 
-  Inbox, 
-  CheckCircle2, 
-  Layers,
+import {
+  PlusCircle,
+  LogOut,
+  Sparkles,
+  ShieldCheck,
+  Inbox,
   Menu,
-  X
+  X,
 } from 'lucide-react';
+import { AppNotification } from '../types';
+import { NotificationsDropdown } from './NotificationsDropdown';
 
 interface NavbarProps {
   onOpenReport: () => void;
   onOpenAuth: () => void;
   activeTab: string;
   setActiveTab: (tab: string) => void;
+  notifications: AppNotification[];
+  unreadCount: number;
+  notificationsLoading: boolean;
+  onRefreshNotifications: () => void;
+  onMarkNotificationRead: (id: string) => Promise<void>;
+  onMarkAllNotificationsRead: () => Promise<void>;
+  onViewNotificationClaim: (notification: AppNotification) => void;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -26,6 +31,13 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenAuth,
   activeTab,
   setActiveTab,
+  notifications,
+  unreadCount,
+  notificationsLoading,
+  onRefreshNotifications,
+  onMarkNotificationRead,
+  onMarkAllNotificationsRead,
+  onViewNotificationClaim,
 }) => {
   const { user, logout, demoLogin } = useAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -114,6 +126,19 @@ export const Navbar: React.FC<NavbarProps> = ({
             <PlusCircle className="w-4 h-4" />
             <span className="hidden sm:inline">Report Item</span>
           </button>
+
+          {/* Notifications Bell (Authenticated Users) */}
+          {user && (
+            <NotificationsDropdown
+              notifications={notifications}
+              unreadCount={unreadCount}
+              loading={notificationsLoading}
+              onRefresh={onRefreshNotifications}
+              onMarkRead={onMarkNotificationRead}
+              onMarkAllRead={onMarkAllNotificationsRead}
+              onViewClaim={onViewNotificationClaim}
+            />
+          )}
 
           {/* User Status / Auth */}
           {user ? (

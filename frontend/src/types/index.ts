@@ -53,6 +53,11 @@ export interface Item {
   posted_by?: string;
   posted_by_username?: string;
   posted_by_name?: string;
+  posted_by_profile?: {
+    department?: string;
+    campus_location?: string;
+    avatar_url?: string;
+  } | null;
   claims_count?: number;
   created_at: string;
   updated_at: string;
@@ -65,6 +70,8 @@ export interface Claim {
   item: string;
   item_title: string;
   item_type: ItemType;
+  item_status?: ItemStatus;
+  item_category?: ItemCategory;
   item_image_url?: string;
   item_location: string;
   item_posted_by_id?: string;
@@ -72,6 +79,12 @@ export interface Claim {
   claimant_username: string;
   claimant_name: string;
   claimant_email: string;
+  claimant_profile?: {
+    phone?: string;
+    department?: string;
+    campus_location?: string;
+    avatar_url?: string;
+  } | null;
   status: ClaimStatus;
   proof_description: string;
   proof_image?: string;
@@ -80,6 +93,42 @@ export interface Claim {
   owner_notes?: string;
   created_at: string;
   updated_at: string;
+}
+
+export type NotificationType =
+  | 'CLAIM_SUBMITTED'
+  | 'CLAIM_APPROVED'
+  | 'CLAIM_REJECTED'
+  | 'GENERAL';
+
+export interface AppNotification {
+  id: string;
+  recipient: string;
+  notification_type: NotificationType;
+  title: string;
+  message: string;
+  is_read: boolean;
+  created_at: string;
+  item_id: string | null;
+  item_title: string;
+  item_type: string;
+  item_image_url: string | null;
+  claim_id: string | null;
+  claim_status: string;
+  actor_username: string;
+  actor_name: string;
+  actor_email: string;
+  actor_profile?: {
+    phone?: string;
+    department?: string;
+    campus_location?: string;
+    avatar_url?: string;
+  } | null;
+}
+
+export interface NotificationsResponse {
+  unread_count: number;
+  results: AppNotification[];
 }
 
 export interface CategoryStat {

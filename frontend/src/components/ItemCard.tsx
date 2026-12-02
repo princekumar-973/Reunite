@@ -12,6 +12,7 @@ import {
   Clock
 } from 'lucide-react';
 import { Item } from '../types';
+import { useAuth } from '../context/AuthContext';
 
 interface ItemCardProps {
   item: Item;
@@ -31,9 +32,12 @@ const CATEGORY_MAP: Record<string, { label: string; icon: string }> = {
 };
 
 export const ItemCard: React.FC<ItemCardProps> = ({ item, onSelect, onClaim }) => {
+  const { user } = useAuth();
   const isLost = item.item_type === 'LOST';
+  const isOpen = item.status === 'OPEN';
   const isResolved = item.status === 'RESOLVED';
   const isClaimed = item.status === 'CLAIMED';
+  const isOwner = Boolean(user && item.posted_by && String(item.posted_by) === String(user.id));
   const categoryInfo = CATEGORY_MAP[item.category] || { label: item.category, icon: '🏷️' };
 
   const displayImage = item.image_display_url || item.image_url;
@@ -148,11 +152,20 @@ export const ItemCard: React.FC<ItemCardProps> = ({ item, onSelect, onClaim }) =
         {/* Footer Info & Action */}
         <div className="mt-4 pt-3 border-t border-slate-800/80 flex items-center justify-between gap-2">
           <div className="text-[11px] text-slate-400 truncate">
-            Posted by <span className="text-slate-300 font-medium">@{item.posted_by_username || 'anonymous'}</span>
+            {isOwner ? (
+              <span className="text-indigo-300 font-semibold">Your Listing</span>
+            ) : (
+              <>
+                {item.item_type === 'FOUND' ? 'Found by ' : 'Posted by '}
+                <span className="text-slate-300 font-medium">
+                  {item.posted_by_name || `@${item.posted_by_username || 'anonymous'}`}
+                </span>
+              </>
+            )}
           </div>
 
           <div className="flex items-center gap-1.5">
-            {!isResolved && (
+            {isOpen && !isOwner && (
               <button
                 onClick={(e) => {
                   e.stopPropagation();

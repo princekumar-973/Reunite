@@ -20,14 +20,14 @@ import {
   AlertTriangle,
   Compass
 } from 'lucide-react';
-import { ItemType, ItemCategory } from '../types';
+import { Item, ItemType, ItemCategory } from '../types';
 import { useAuth } from '../context/AuthContext';
-import api from '../services/api';
+import api, { extractApiError } from '../services/api';
 
 interface ReportItemModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSuccess: () => void;
+  onSuccess: (createdItem?: Item) => void;
   initialType?: ItemType;
 }
 
@@ -171,16 +171,43 @@ export const ReportItemModal: React.FC<ReportItemModalProps> = ({
     }
   };
 
-  // Handle local file upload
+  // Handle local file upload with client-side resize/compression
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
+    if (!file.type.startsWith('image/')) {
+      setError('Please select a valid image file (PNG, JPG, WEBP).');
+      return;
+    }
+
     const reader = new FileReader();
     reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setImageUrl(reader.result);
-      }
+      if (typeof reader.result !== 'string') return;
+      const img = new Image();
+      img.onload = () => {
+        const maxDim = 1200;
+        let { width, height } = img;
+        if (width > maxDim || height > maxDim) {
+          const ratio = Math.min(maxDim / width, maxDim / height);
+          width = Math.round(width * ratio);
+          height = Math.round(height * ratio);
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.drawImage(img, 0, 0, width, height);
+          setImageUrl(canvas.toDataURL('image/jpeg', 0.82));
+        } else {
+          setImageUrl(reader.result as string);
+        }
+      };
+      img.onerror = () => {
+        setImageUrl(reader.result as string);
+      };
+      img.src = reader.result;
     };
     reader.readAsDataURL(file);
   };
@@ -193,10 +220,15 @@ export const ReportItemModal: React.FC<ReportItemModalProps> = ({
   }, []);
 
   useEffect(() => {
-    if (!isOpen) {
+    if (isOpen) {
+      setItemType(initialType);
+      setError(null);
+      if (user?.email) setContactEmail(user.email);
+      if (user?.profile?.phone) setContactPhone(user.profile.phone);
+    } else {
       stopCameraStream();
     }
-  }, [isOpen]);
+  }, [isOpen, initialType, user]);
 
   // LIVE LOCATION DETECTION
   const handleDetectLiveLocation = () => {
@@ -285,41 +317,72 @@ export const ReportItemModal: React.FC<ReportItemModalProps> = ({
 
   if (!isOpen) return null;
 
+  const resetForm = () => {
+    setTitle('');
+    setCategory('ELECTRONICS');
+    setDescription('');
+    setLocation('');
+    setCampusArea('Main Campus');
+    setLatitude(null);
+    setLongitude(null);
+    setLocationAccuracy(null);
+    setDateLostOrFound(new Date().toISOString().split('T')[0]);
+    setBrand('');
+    setPrimaryColor('');
+    setImageUrl('');
+    setSecretQuestion('');
+    setError(null);
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+
+    if (title.trim().length < 2) {
+      setError('Please enter an item title (at least 2 characters).');
+      return;
+    }
+    if (location.trim().length < 2) {
+      setError('Please enter where the item was lost or found.');
+      return;
+    }
+    if (description.trim().length < 5) {
+      setError('Please provide a detailed description (at least 5 characters).');
+      return;
+    }
+    if (!contactEmail.trim()) {
+      setError('Please provide a contact email.');
+      return;
+    }
+
     setLoading(true);
 
     try {
-      await api.post('/v1/items/', {
-        title,
+      const res = await api.post<Item>('/v1/items/', {
+        title: title.trim(),
         item_type: itemType,
         category,
-        description,
-        location,
-        campus_area: campusArea,
+        description: description.trim(),
+        location: location.trim(),
+        campus_area: campusArea.trim(),
         latitude: latitude !== null ? latitude : undefined,
         longitude: longitude !== null ? longitude : undefined,
         date_lost_or_found: dateLostOrFound,
-        brand,
-        primary_color: primaryColor,
-        image_url: imageUrl,
-        contact_email: contactEmail,
-        contact_phone: contactPhone,
-        secret_verification_question: secretQuestion,
-        status: 'OPEN',
+        brand: brand.trim(),
+        primary_color: primaryColor.trim(),
+        image_url: imageUrl.trim(),
+        contact_email: contactEmail.trim(),
+        contact_phone: contactPhone.trim(),
+        secret_verification_question: secretQuestion.trim(),
       });
 
       stopCameraStream();
-      onSuccess();
+      resetForm();
+      onSuccess(res.data);
       onClose();
     } catch (err: any) {
       console.error('Error reporting item:', err);
-      setError(
-        err.response?.data
-          ? JSON.stringify(err.response.data)
-          : 'Failed to report item. Please check fields.'
-      );
+      setError(extractApiError(err, 'Failed to report item. Please check your inputs and try again.'));
     } finally {
       setLoading(false);
     }

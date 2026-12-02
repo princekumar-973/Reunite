@@ -1,4 +1,8 @@
+from bson import ObjectId
+from bson.errors import InvalidId
+from django.http import Http404
 from rest_framework import generics, permissions, status
+from rest_framework.parsers import JSONParser, MultiPartParser, FormParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from django.db.models import Q, Count
@@ -17,6 +21,7 @@ class IsOwnerOrReadOnly(permissions.BasePermission):
 class ItemListCreateView(generics.ListCreateAPIView):
     serializer_class = ItemSerializer
     permission_classes = [permissions.IsAuthenticatedOrReadOnly]
+    parser_classes = [JSONParser, MultiPartParser, FormParser]
 
     def get_queryset(self):
         queryset = Item.objects.all()
@@ -65,6 +70,14 @@ class ItemDetailView(generics.RetrieveUpdateDestroyAPIView):
     queryset = Item.objects.all()
     serializer_class = ItemSerializer
     permission_classes = [IsOwnerOrReadOnly]
+
+    def get_object(self):
+        pk = self.kwargs.get(self.lookup_field)
+        try:
+            ObjectId(str(pk))
+        except (InvalidId, TypeError, ValueError):
+            raise Http404("Invalid item ID.")
+        return super().get_object()
 
 
 class ItemStatsView(APIView):

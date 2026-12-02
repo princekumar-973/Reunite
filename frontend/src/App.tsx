@@ -9,7 +9,7 @@ import { ClaimModal } from './components/ClaimModal';
 import { ClaimsDashboard } from './components/ClaimsDashboard';
 import { AuthModal } from './components/AuthModal';
 import { AuthGate } from './components/AuthGate';
-import { Item, StatsResponse, ItemType } from './types';
+import { Item, StatsResponse, ItemType, AppNotification, NotificationsResponse } from './types';
 import api from './services/api';
 import { 
   Sparkles, 
@@ -52,6 +52,21 @@ function MainAppContent() {
   const [authModalMode, setAuthModalMode] = useState<'login' | 'register'>('register');
   const [authModalPrompt, setAuthModalPrompt] = useState<string | undefined>(undefined);
   const [pendingAction, setPendingAction] = useState<(() => void) | null>(null);
+
+  // Notifications & Dashboard Deep-Linking State
+  const [notifications, setNotifications] = useState<AppNotification[]>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [notificationsLoading, setNotificationsLoading] = useState(false);
+  const [claimsSubTab, setClaimsSubTab] = useState<'received' | 'sent' | 'my_items'>('received');
+  const [highlightClaimId, setHighlightClaimId] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+
+  const showToast = (type: 'success' | 'error', message: string) => {
+    setToast({ type, message });
+    setTimeout(() => {
+      setToast((prev) => (prev?.message === message ? null : prev));
+    }, 5000);
+  };
 
   // Require Auth Helper: Prompts registration/login before performing tasks
   const requireAuth = (prompt: string, onAuthorized?: () => void): boolean => {
@@ -107,6 +122,61 @@ function MainAppContent() {
       console.error('Failed to fetch stats:', err);
     }
   }, []);
+
+  // Fetch Notifications (Authenticated)
+  const fetchNotifications = useCallback(async () => {
+    if (!user) {
+      setNotifications([]);
+      setUnreadCount(0);
+      return;
+    }
+    setNotificationsLoading(true);
+    try {
+      const res = await api.get<NotificationsResponse>('/v1/notifications/');
+      setNotifications(res.data?.results || []);
+      setUnreadCount(res.data?.unread_count || 0);
+    } catch (err) {
+      console.error('Failed to fetch notifications:', err);
+    } finally {
+      setNotificationsLoading(false);
+    }
+  }, [user]);
+
+  useEffect(() => {
+    fetchNotifications();
+    if (!user) return;
+    const interval = setInterval(fetchNotifications, 30000);
+    return () => clearInterval(interval);
+  }, [user, fetchNotifications]);
+
+  const handleMarkNotificationRead = async (id: string) => {
+    try {
+      await api.patch(`/v1/notifications/${id}/read/`);
+      setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, is_read: true } : n)));
+      setUnreadCount((prev) => Math.max(0, prev - 1));
+    } catch (err) {
+      console.error('Failed to mark notification read:', err);
+    }
+  };
+
+  const handleMarkAllNotificationsRead = async () => {
+    try {
+      await api.post('/v1/notifications/mark-all-read/');
+      setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
+      setUnreadCount(0);
+    } catch (err) {
+      console.error('Failed to mark all notifications read:', err);
+    }
+  };
+
+  const handleViewNotificationClaim = (notification: AppNotification) => {
+    if (!notification.is_read) {
+      handleMarkNotificationRead(notification.id);
+    }
+    setClaimsSubTab(notification.notification_type === 'CLAIM_SUBMITTED' ? 'received' : 'sent');
+    setHighlightClaimId(notification.claim_id);
+    setActiveTab('claims');
+  };
 
   useEffect(() => {
     fetchItems();
@@ -207,14 +277,53 @@ function MainAppContent() {
         }}
         activeTab={activeTab}
         setActiveTab={(t) => handleTabChange(t as any)}
+        notifications={notifications}
+        unreadCount={unreadCount}
+        notificationsLoading={notificationsLoading}
+        onRefreshNotifications={fetchNotifications}
+        onMarkNotificationRead={handleMarkNotificationRead}
+        onMarkAllNotificationsRead={handleMarkAllNotificationsRead}
+        onViewNotificationClaim={handleViewNotificationClaim}
       />
+
+      {/* Global Toast Banner */}
+      {toast && (
+        <div className="max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 pt-4">
+          <div
+            className={`p-3.5 rounded-2xl border text-xs font-semibold flex items-center justify-between gap-3 shadow-lg ${
+              toast.type === 'success'
+                ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-200'
+                : 'bg-rose-500/15 border-rose-500/35 text-rose-200'
+            }`}
+          >
+            <div className="flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <span>{toast.message}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setToast(null)}
+              className="text-slate-300 hover:text-white cursor-pointer"
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Main Body */}
       <main className="flex-1">
         {activeTab === 'claims' ? (
-          <ClaimsDashboard 
-            onSelectItem={(item) => setSelectedItem(item)} 
+          <ClaimsDashboard
+            onSelectItem={(item) => setSelectedItem(item)}
             onOpenAuth={() => requireAuth('Please register or sign in to access your claims workspace.', () => setActiveTab('claims'))}
+            initialSubTab={claimsSubTab}
+            highlightClaimId={highlightClaimId}
+            onDataChanged={() => {
+              fetchItems();
+              fetchStats();
+              fetchNotifications();
+            }}
           />
         ) : (
           <div>
@@ -407,6 +516,10 @@ function MainAppContent() {
         onClose={() => setSelectedItem(null)}
         onOpenClaim={(item) => handleOpenClaim(item)}
         onStatusChange={handleStatusChange}
+        onManageClaims={() => {
+          setClaimsSubTab('received');
+          setActiveTab('claims');
+        }}
       />
 
       {/* Claim Modal */}
@@ -414,9 +527,14 @@ function MainAppContent() {
         item={claimTargetItem}
         isOpen={Boolean(claimTargetItem)}
         onClose={() => setClaimTargetItem(null)}
-        onSuccess={() => {
+        onSuccess={(claim) => {
           fetchItems();
           fetchStats();
+          fetchNotifications();
+          showToast(
+            'success',
+            `Claim submitted successfully${claim?.item_title ? ` for "${claim.item_title}"` : ''}! The reporter has been notified.`
+          );
         }}
         onOpenAuth={() => {
           setAuthModalMode('register');
@@ -430,9 +548,15 @@ function MainAppContent() {
         isOpen={reportModalOpen}
         onClose={() => setReportModalOpen(false)}
         initialType={reportInitialType}
-        onSuccess={() => {
+        onSuccess={(createdItem) => {
+          if (createdItem?.item_type === 'LOST') setActiveTab('lost');
+          else if (createdItem?.item_type === 'FOUND') setActiveTab('found');
           fetchItems();
           fetchStats();
+          showToast(
+            'success',
+            `${createdItem?.item_type === 'FOUND' ? 'Found' : 'Lost'} item "${createdItem?.title || 'listing'}" reported successfully!`
+          );
         }}
       />
 

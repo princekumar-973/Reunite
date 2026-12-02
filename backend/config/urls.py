@@ -26,6 +26,7 @@ def api_root(request):
             "auth": "/api/v1/auth/",
             "items": "/api/v1/items/",
             "claims": "/api/v1/claims/",
+            "notifications": "/api/v1/notifications/",
         }
     })
 
@@ -37,6 +38,7 @@ urlpatterns = [
     path('api/v1/auth/', include('apps.users.urls')),
     path('api/v1/items/', include('apps.items.urls')),
     path('api/v1/claims/', include('apps.claims.urls')),
+    path('api/v1/notifications/', include('apps.notifications.urls')),
 ]
 
 if settings.DEBUG:

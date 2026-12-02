@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   X, 
   ShieldCheck, 
@@ -9,15 +9,15 @@ import {
   Lock,
   Loader2
 } from 'lucide-react';
-import { Item } from '../types';
+import { Claim, Item } from '../types';
 import { useAuth } from '../context/AuthContext';
-import api from '../services/api';
+import api, { extractApiError } from '../services/api';
 
 interface ClaimModalProps {
   item: Item | null;
   isOpen: boolean;
   onClose: () => void;
-  onSuccess: () => void;
+  onSuccess: (claim?: Claim) => void;
   onOpenAuth: () => void;
 }
 
@@ -35,6 +35,15 @@ export const ClaimModal: React.FC<ClaimModalProps> = ({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (isOpen) {
+      setProofDescription('');
+      setProofImageUrl('');
+      setContactPhone(user?.profile?.phone || '');
+      setError(null);
+    }
+  }, [isOpen, item?.id, user?.profile?.phone]);
+
   if (!isOpen || !item) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -44,26 +53,29 @@ export const ClaimModal: React.FC<ClaimModalProps> = ({
       return;
     }
 
+    if (proofDescription.trim().length < 5) {
+      setError('Please provide ownership details or proof (at least 5 characters).');
+      return;
+    }
+
     setLoading(true);
     setError(null);
 
     try {
-      await api.post('/v1/claims/', {
+      const res = await api.post<Claim>('/v1/claims/', {
         item: item.id,
-        proof_description: proofDescription,
-        proof_image_url: proofImageUrl,
-        contact_phone: contactPhone,
+        proof_description: proofDescription.trim(),
+        proof_image_url: proofImageUrl.trim(),
+        contact_phone: contactPhone.trim(),
       });
 
-      onSuccess();
+      setProofDescription('');
+      setProofImageUrl('');
+      onSuccess(res.data);
       onClose();
     } catch (err: any) {
       console.error('Failed to submit claim:', err);
-      setError(
-        err.response?.data?.detail || 
-        err.response?.data?.proof_description?.[0] || 
-        'Could not submit claim. Please try again.'
-      );
+      setError(extractApiError(err, 'Could not submit claim. Please try again.'));
     } finally {
       setLoading(false);
     }

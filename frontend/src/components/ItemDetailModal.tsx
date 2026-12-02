@@ -21,6 +21,7 @@ interface ItemDetailModalProps {
   onClose: () => void;
   onOpenClaim: (item: Item) => void;
   onStatusChange?: (item: Item, newStatus: string) => void;
+  onManageClaims?: () => void;
 }
 
 export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
@@ -28,13 +29,15 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
   onClose,
   onOpenClaim,
   onStatusChange,
+  onManageClaims,
 }) => {
   const { user } = useAuth();
   if (!item) return null;
 
   const isLost = item.item_type === 'LOST';
+  const isOpen = item.status === 'OPEN';
   const isResolved = item.status === 'RESOLVED';
-  const isReporter = user && item.posted_by && String(item.posted_by) === String(user.id);
+  const isReporter = Boolean(user && item.posted_by && String(item.posted_by) === String(user.id));
   const displayImage = item.image_display_url || item.image_url;
 
   return (
@@ -193,16 +196,37 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
         </div>
 
         {/* Modal Footer Controls */}
-        <div className="p-4 px-6 border-t border-slate-800 bg-slate-900/80 flex items-center justify-between gap-3">
+        <div className="p-4 px-6 border-t border-slate-800 bg-slate-900/80 flex flex-wrap items-center justify-between gap-3">
           <div className="text-xs text-slate-400">
             {isReporter ? (
               <span className="text-indigo-400 font-medium">You posted this listing</span>
             ) : (
-              <span>Listed by @{item.posted_by_username || 'anonymous'}</span>
+              <div>
+                <span>
+                  {item.item_type === 'FOUND' ? 'Found & reported by ' : 'Posted by '}
+                  <strong className="text-slate-200">{item.posted_by_name || item.posted_by_username || 'Anonymous'}</strong>
+                  {item.posted_by_username && <span className="text-slate-500"> (@{item.posted_by_username})</span>}
+                </span>
+                {item.posted_by_profile?.department && (
+                  <span className="text-slate-500"> • {item.posted_by_profile.department}</span>
+                )}
+              </div>
             )}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
+            {isReporter && onManageClaims && (item.claims_count ?? 0) > 0 && (
+              <button
+                onClick={() => {
+                  onClose();
+                  onManageClaims();
+                }}
+                className="px-4 py-2 rounded-xl text-xs font-bold text-amber-300 bg-amber-500/15 border border-amber-500/30 hover:bg-amber-500/25 transition-all cursor-pointer"
+              >
+                View Claim Requests ({item.claims_count})
+              </button>
+            )}
+
             {isReporter && onStatusChange && !isResolved && (
               <button
                 onClick={() => onStatusChange(item, 'RESOLVED')}
@@ -212,7 +236,7 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
               </button>
             )}
 
-            {!isResolved && (
+            {isOpen && !isReporter && (
               <button
                 onClick={() => {
                   onClose();
@@ -221,7 +245,7 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
                 className="px-5 py-2.5 rounded-xl text-xs font-bold text-white bg-gradient-to-r from-indigo-500 to-violet-600 hover:from-indigo-600 hover:to-violet-700 shadow-md shadow-indigo-500/30 transition-all cursor-pointer flex items-center gap-1.5"
               >
                 <ShieldCheck className="w-4 h-4" />
-                Claim / Prove Ownership
+                Claim This Item
               </button>
             )}
 
